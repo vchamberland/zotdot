@@ -9,7 +9,7 @@ It works on article pages and search-result listings across sites such as PubMed
 | Dot | Meaning |
 |---|---|
 | 🟢 **Green** | In your Zotero library. Matched by DOI, or by an exact distinctive title when no DOI is available. Click to open the item in Zotero. |
-| 🔴 **Red** | Not in your library. Shown only when the local index is available and complete. |
+| 🔴 **Red** | Not in your library. Shown only when the local index is available and complete. Can be hidden entirely with the menu toggle below, leaving only matches badged. |
 | 🟠 **Amber** | Possible title match, but the title is too short or generic to be reliable without corroborating metadata. Click to open the candidate item. |
 | ⚪ **Grey (dashed)** | Unknown — the index has not been built yet, so zotdot cannot tell whether the paper is present. Once built, the index keeps answering even if Zotero is later closed. |
 
@@ -52,6 +52,7 @@ The userscript-manager menu exposes:
 
 - **zotdot: rebuild index** — force a full rebuild
 - **zotdot: show index status** — DOI count, title count, cursor, index age
+- **zotdot: toggle red (not in library) dots** — hide the red “not in your library” dots, so only matches (green and amber) are badged. The choice is remembered per browser; the index keeps answering either way.
 
 ## Troubleshooting
 

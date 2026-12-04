@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         zotdot
 // @namespace    zotdot
-// @version      0.8.18
+// @version      0.8.19
 // @description  Shows whether papers on article and search-result pages are already in your local Zotero library
 // @author       Vincent Chamberland
 // @license      MIT
@@ -53,6 +53,10 @@
   const K_DOI = 'zotdot.doi';
   const K_TITLE = 'zotdot.title';
   const K_CREATORS = 'zotdot.creators';
+  // Hide the red "not in your library" dots, leaving only matches badged. Persisted
+  // per browser, so the choice survives reloads. Display-only: the verdict is still
+  // computed and stored, so turning it back on repaints without a rebuild.
+  const K_HIDE_ABSENT = 'zotdot.hideAbsent';
 
   const STATE = {
     HIT: 'hit',         // green  — DOI found in library
@@ -610,6 +614,7 @@
     background-color: #ef3124;
     box-shadow: 0 0 .42em .07em rgba(239,49,36,.68), inset 0 0 .2em rgba(255,255,255,.35), 0 0 0 1px rgba(0,0,0,.16);
   }
+  html[data-zotdot-hide-absent="1"] .zotdot[data-zotdot="miss"] { display: none; }
   .zotdot[data-zotdot="title"] {
     background-color: #f97116;
     box-shadow: 0 0 .42em .07em rgba(249,113,22,.7), inset 0 0 .2em rgba(255,255,255,.38), 0 0 0 1px rgba(0,0,0,.16);
@@ -624,6 +629,17 @@
   }
   .zotdot[data-zotdot="hit"], .zotdot[data-zotdot="title"] { cursor: pointer; }
   `;
+
+  // The visibility toggle lives on <html> rather than on each dot, so a preference
+  // change takes effect on existing dots immediately and no repaint is needed.
+  let HIDE_ABSENT = false;
+
+  function applyHideAbsent(hide) {
+    const root = document.documentElement;
+    if (!root) return;
+    if (hide) root.dataset.zotdotHideAbsent = '1';
+    else delete root.dataset.zotdotHideAbsent;
+  }
 
   function injectCss() {
     try {
@@ -946,6 +962,8 @@
     if (!(await ensureLooksLikeAPaper())) return;
 
     DEBUG = await gm.get('zotdot.debug', false);
+    HIDE_ABSENT = await gm.get(K_HIDE_ABSENT, false);
+    applyHideAbsent(HIDE_ABSENT);
     console.info(`[zotdot] v${VERSION} loaded${DEBUG ? ' (debug on)' : ''}`);
 
     injectCss();
@@ -1059,6 +1077,12 @@
           await gm.set('zotdot.debug', DEBUG);
           alert(`zotdot debug logging: ${DEBUG ? 'ON' : 'OFF'}\nReload the page to see [zotdot] lines in the console (F12).`);
         });
+        GM_registerMenuCommand('zotdot: toggle red (not in library) dots', async () => {
+          HIDE_ABSENT = !(await gm.get(K_HIDE_ABSENT, false));
+          await gm.set(K_HIDE_ABSENT, HIDE_ABSENT);
+          applyHideAbsent(HIDE_ABSENT);
+          alert(`zotdot red (not in library) dots: ${HIDE_ABSENT ? 'hidden' : 'shown'}`);
+        });
       }
     } catch (e) { /* menu commands are a convenience, not a requirement */ }
   }
@@ -1069,7 +1093,7 @@
     normalizeDoi, normalizeTitle, findDoisInText, foldItems, decide, ageString, SKIP_TYPES,
     asItemArray, asVersionsObject, lookupKey, indexIsUsable, makeIndex,
     creatorSurnames, authorsCorroborate, evictItemKeys,
-    titleIsDistinctive,
+    titleIsDistinctive, applyHideAbsent,
     // Network/storage-backed internals, exported so a node harness can drive the
     // full sync flow against a live Zotero (they no-op safely without GM_* shims).
     buildIndex, refreshIndex, pruneDeleted, loadIndex, gm, verifyLive,
