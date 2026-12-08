@@ -26,7 +26,7 @@ Bright green retains its current shade for a confirmed PDF attachment. Dark gree
 - [ ] C4 · The reported article with a metadata-only published library item returns dark green against the live local API. Probe: read-only local API check and browser screenshot after installation.
 
 ## Anti-claims
-- [ ] A1 · No library writes, PDF downloads or external metadata requests are added. Probe: source/diff review and public guard.
+- [x] A1 · No library writes, PDF downloads or external metadata requests are added. Probe: source/diff review and public guard. Evidence: source/diff read, all network calls remain GET to loopback; public guard exits 0 over new history/tree; no library edits or downloads performed.
 - [x] A2 · Confirmed preprints remain light blue, uncertain matches amber, absent red, and unknown grey. Probe: existing regression suite plus attachment-state tests. Evidence: 39 tests pass, preprint/amber/miss/unknown unchanged and never trigger children requests.
 - [x] A3 · Attachment refresh remains bounded to matched items or a comparably bounded incremental index path, not a full-library attachment scan on each page/focus. Probe: request-count tests and caller inspection. Evidence: eight concurrent dots produce one liveness plus one children request; warm rescans add zero requests; TTL checks only selected published keys, pagination capped at 20 pages.
 
@@ -36,6 +36,7 @@ Bright green retains its current shade for a confirmed PDF attachment. Dark gree
 - 2026-12-08 · Proposed shades: existing bright green #5ec927; dark green #2f6514. PDF means an attachment record representing a PDF file, not proof that its local file is currently accessible.
 
 ## Log
+- 2026-12-08 · Released 0.8.20, commit 2256b5d. Forgejo and public GitHub main independently verified at that SHA. EXOM fast-forwarded; GitHub push succeeded via EXOM pseudo-TTY with GPG_TTY set, no credentials handled. Interceptor gate passed; commit-pinned raw URL opened Violentmonkey installer (tab 253442189). Cross-extension automation refused as expected; installation and screenshot await Vincent. No temporary server started for this update.
 - 2026-12-08 · Built 0.8.20: published-dot render state resolves to bright/dark/grey from a session-local, 15-second per-key children check. Membership decide rules and persistent index schema unchanged. Grey tooltip explicitly says membership known but attachment status unknown. Async paint-version guard prevents stale checks repainting changed verdicts.
 - 2026-12-08 · Read-only EXOM probe with updated source: reported published item attachment status `absent`, renderState `no-pdf`; sampled genuine PDF attachment is imported_url/application/pdf and its parent's status is `present`. Full `bun test`: 39 pass, 149 assertions.
 - 2026-12-08 · Fresh Pi review zotdot-pdf-review in DEV/OPS (t1n0): no confirmed bugs, 39 tests pass; mocked C1–C3 supported, C4 live-browser check remains with parent. Actual API pagination not independently exercised. TTL/poll timing can take roughly 30 seconds, not a strict 15-second update guarantee. Child closed after report review; second-vendor audit not run because parent is Codex.
