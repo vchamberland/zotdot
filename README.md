@@ -9,13 +9,13 @@ It works on article pages and search-result listings across sites such as PubMed
 | Dot | Meaning |
 |---|---|
 | 🟢 **Bright green** | A non-preprint item is in your Zotero library **with a PDF attachment**. Matched by DOI, or by a confirmed title match. Click to open the item in Zotero. |
-| 🟢 **Dark green** | A non-preprint item is in your library **without a PDF attachment**. Click to open the item in Zotero. |
+| 🟠 **Orange** | A non-preprint item is in your library **without a PDF attachment**. Click to open the item in Zotero. |
 | 🔵 **Light blue** | A matching preprint is in your library; the published version is not confirmed. Click to open the preprint. A confirmed non-preprint match takes priority and turns the dot green. |
 | 🔴 **Red** | Not in your library. Shown only when the local index is available and complete. |
 | 🟠 **Amber** | Possible title match, but the title is too short or generic to be reliable without corroborating metadata. Click to open the candidate item. |
 | ⚪ **Grey** | Unknown — either library membership is not known yet, or membership is confirmed but the PDF attachment check is pending/unavailable. The tooltip distinguishes these cases; a confirmed library item remains clickable. |
 
-Hover over a dot to see its state and index age.
+Hover over a dot to see its state and index age. Orange also marks uncertain title matches; the tooltip distinguishes “no PDF attachment” from “probably in Zotero”.
 
 Preprint status comes from Zotero's **Preprint** item type, not the PDF contents. A preprint incorrectly saved as a journal article cannot be distinguished automatically. Short or ambiguous title-only matches stay amber. Published and preprint versions with substantially different titles and different DOIs cannot be linked by this local index.
 

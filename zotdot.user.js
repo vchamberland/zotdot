@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         zotdot
 // @namespace    zotdot
-// @version      0.8.20
+// @version      0.8.21
 // @description  Shows whether papers on article and search-result pages are already in your local Zotero library
 // @author       Vincent Chamberland
 // @license      MIT
@@ -34,7 +34,7 @@
   const PAGE_SIZE = 500;          // local API honors this; the web API caps at 100
   const MAX_PAGES = 40;           // hard stop, ~20k top-level items
   const REFRESH_INTERVAL_MS = 120000;
-  const VERSION = '0.8.20';
+  const VERSION = '0.8.21';
   // Must NOT contain "Mozilla/" — see the note in gm.request().
   const UA = `zotdot/${VERSION} (local Zotero client)`;
   // Opt-in console tracing, toggled from the userscript menu, persisted in GM
@@ -59,7 +59,7 @@
   const STATE = {
     HIT: 'hit',         // green  — non-preprint match in library
     PREPRINT: 'preprint', // light blue — confirmed match to a preprint
-    NO_PDF: 'no-pdf',   // dark green — published match, no PDF file attachment
+    NO_PDF: 'no-pdf',   // orange — published match, no PDF file attachment
     PDF_UNKNOWN: 'pdf-unknown', // grey — membership known, attachment check unavailable
     MISS: 'miss',       // red    — DOI absent from a fresh index
     TITLE: 'title',     // amber  — no DOI match, but the title matches
@@ -641,8 +641,8 @@
     box-shadow: 0 0 .42em .07em rgba(126,224,33,.72), inset 0 0 .2em rgba(255,255,255,.4), 0 0 0 1px rgba(0,0,0,.16);
   }
   .zotdot[data-zotdot="no-pdf"] {
-    background-color: #2f6514;
-    box-shadow: inset 0 0 .2em rgba(255,255,255,.25), 0 0 0 1px rgba(0,0,0,.16);
+    background-color: #f97116;
+    box-shadow: 0 0 .42em .07em rgba(249,113,22,.7), inset 0 0 .2em rgba(255,255,255,.38), 0 0 0 1px rgba(0,0,0,.16);
   }
   .zotdot[data-zotdot="preprint"] {
     background-color: #93c5fd;

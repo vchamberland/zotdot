@@ -47,7 +47,7 @@ for (const [name, children, state] of [['PDF', [pdf()], 'hit'], ['none', [], 'no
     await settle(); expect(d.dataset.zotdot).toBe(state);
     expect(d.title).toContain(state === 'hit' ? 'PDF attached' : 'no PDF attachment');
     d.onclick(); expect(h.context.location.href).toBe('zotero://select/library/items/PUBLISHED');
-    expect(h.api.CSS).toContain('background-color: #2f6514');
+    expect(h.api.CSS).toMatch(/\[data-zotdot="no-pdf"\]\s*\{\s*background-color: #f97116;/);
   });
 }
 
