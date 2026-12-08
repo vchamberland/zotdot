@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         zotdot
 // @namespace    zotdot
-// @version      0.8.18
+// @version      0.8.19
 // @description  Shows whether papers on article and search-result pages are already in your local Zotero library
 // @author       Vincent Chamberland
 // @license      MIT
@@ -34,7 +34,7 @@
   const PAGE_SIZE = 500;          // local API honors this; the web API caps at 100
   const MAX_PAGES = 40;           // hard stop, ~20k top-level items
   const REFRESH_INTERVAL_MS = 120000;
-  const VERSION = '0.8.18';
+  const VERSION = '0.8.19';
   // Must NOT contain "Mozilla/" — see the note in gm.request().
   const UA = `zotdot/${VERSION} (local Zotero client)`;
   // Opt-in console tracing, toggled from the userscript menu, persisted in GM
@@ -47,15 +47,18 @@
   // v6: force a clean rebuild to drop items a pre-fix build left green after they
   // were trashed — the old /deleted-based prune never evicted them, and a delta
   // can't repair a cache whose cursor already advanced past the deletion).
-  const CACHE_VERSION = 6;
+  // v7 retains per-item identities/types so duplicate preprints cannot hide publications.
+  const CACHE_VERSION = 7;
 
   const K_META = 'zotdot.meta';
   const K_DOI = 'zotdot.doi';
   const K_TITLE = 'zotdot.title';
   const K_CREATORS = 'zotdot.creators';
+  const K_ITEMS = 'zotdot.items';
 
   const STATE = {
-    HIT: 'hit',         // green  — DOI found in library
+    HIT: 'hit',         // green  — non-preprint match in library
+    PREPRINT: 'preprint', // light blue — confirmed match to a preprint
     MISS: 'miss',       // red    — DOI absent from a fresh index
     TITLE: 'title',     // amber  — no DOI match, but the title matches
     UNKNOWN: 'unknown', // grey   — Zotero unreachable, or index not built yet
@@ -222,11 +225,29 @@
     return surnames.split(' ').some((sn) => sn.length >= 3 && tokens.has(sn));
   }
 
-  function foldItems(items, doiMap, titleMap, creatorMap) {
+  // Retain all candidates: deleting/editing the preferred item must reveal its twin.
+  function rebuildMaps(itemMap, doiMap, titleMap) {
+    for (const k of Object.keys(doiMap)) delete doiMap[k];
+    for (const k of Object.keys(titleMap)) delete titleMap[k];
+    const prefer = (map, identity, key) => {
+      if (!identity) return;
+      const previous = lookupKey(map, identity);
+      if (!previous || (itemMap[previous].itemType === 'preprint' && itemMap[key].itemType !== 'preprint')) {
+        map[identity] = key;
+      }
+    };
+    for (const [key, item] of Object.entries(itemMap)) {
+      prefer(doiMap, item.doi, key);
+      prefer(titleMap, item.title, key);
+    }
+  }
+
+  function foldItems(items, doiMap, titleMap, creatorMap, itemMap) {
     for (const it of items) {
       const d = it && it.data;
-      if (!d || SKIP_TYPES.has(d.itemType)) continue;
+      if (!d || d.deleted || SKIP_TYPES.has(d.itemType)) continue;
       const doi = normalizeDoi(d.DOI);
+      if (itemMap) itemMap[d.key] = { doi, title: normalizeTitle(d.title), itemType: d.itemType };
       if (doi) doiMap[doi] = d.key;
       if (creatorMap) {
         const sn = creatorSurnames(d.creators);
@@ -237,16 +258,21 @@
       const t = normalizeTitle(d.title);
       if (t && !titleMap[t]) titleMap[t] = d.key;
     }
+    if (itemMap) rebuildMaps(itemMap, doiMap, titleMap);
   }
 
   // Remove every DOI/title/creator entry pointing at one of `keys`. foldItems only
   // adds, so an item whose DOI/title was edited would keep its old value forever (a
   // false green); the delta evicts before re-folding. Mutates in place, pure.
-  function evictItemKeys(keys, doiMap, titleMap, creatorMap) {
+  function evictItemKeys(keys, doiMap, titleMap, creatorMap, itemMap) {
     const set = keys instanceof Set ? keys : new Set(keys);
     if (doiMap) for (const [k, v] of Object.entries(doiMap)) if (set.has(v)) delete doiMap[k];
     if (titleMap) for (const [k, v] of Object.entries(titleMap)) if (set.has(v)) delete titleMap[k];
     if (creatorMap) for (const k of Object.keys(creatorMap)) if (set.has(k)) delete creatorMap[k];
+    if (itemMap) {
+      for (const k of set) delete itemMap[k];
+      rebuildMaps(itemMap, doiMap, titleMap);
+    }
     return set;
   }
 
@@ -254,6 +280,7 @@
     const doiMap = Object.create(null);
     const titleMap = Object.create(null);
     const creatorMap = Object.create(null);
+    const itemMap = Object.create(null);
     let cursor = 0;
     let schema = '';
     let serverId = '';
@@ -272,7 +299,7 @@
       serverId = headers['zotero-server-id'] || serverId;
 
       const items = asItemArray(JSON.parse(body));
-      foldItems(items, doiMap, titleMap, creatorMap);
+      foldItems(items, doiMap, titleMap, creatorMap, itemMap);
       if (onProgress) onProgress(start + items.length, headers['total-results']);
       if (items.length < PAGE_SIZE) { complete = true; break; }
     }
@@ -293,8 +320,9 @@
     await gm.set(K_DOI, doiMap);
     await gm.set(K_TITLE, titleMap);
     await gm.set(K_CREATORS, creatorMap);
+    await gm.set(K_ITEMS, itemMap);
     await gm.set(K_META, meta);
-    return { meta, doiMap, titleMap, creatorMap };
+    return { meta, doiMap, titleMap, creatorMap, itemMap };
   }
 
   // One cheap request. Returns {} when nothing changed, which is the common case.
@@ -329,25 +357,27 @@
     const doiMap = await gm.get(K_DOI, null);
     const titleMap = (await gm.get(K_TITLE, null)) || Object.create(null);
     const creatorMap = (await gm.get(K_CREATORS, null)) || Object.create(null);
+    const itemMap = await gm.get(K_ITEMS, null);
+    if (!itemMap) return buildIndex();
     // Fold the delta into the EXISTING maps. An empty/missing DOI map would persist
     // a handful of items as the whole library (mass false red) — rebuild instead.
     if (!doiMap || !Object.keys(doiMap).length) return buildIndex();
 
     // Evict each edited item's stale DOI/title before re-folding its fresh copy;
     // new items have no prior entry (no-op). pruneDeleted (below) handles vanished items.
-    evictItemKeys(changed, doiMap, titleMap, creatorMap);
+    evictItemKeys(changed, doiMap, titleMap, creatorMap, itemMap);
 
     for (let i = 0; i < changed.length; i += 50) {
       const batch = changed.slice(i, i + 50).join(',');
       const { body: b } = await zoteroGet(`/items?itemKey=${batch}&format=json`);
-      foldItems(asItemArray(JSON.parse(b)), doiMap, titleMap, creatorMap);
+      foldItems(asItemArray(JSON.parse(b)), doiMap, titleMap, creatorMap, itemMap);
     }
 
     // A trashed item just vanishes from /items/top?since=, so `changed` can be empty
     // while the version moved. Prune whenever the version moved, always against the
     // PRE-refresh cursor — once it advances past a trashing, the trash window that
     // named that key may have scrolled out of a since= range that starts later.
-    const pruneResult = await pruneDeleted(meta.cursor, doiMap, titleMap, creatorMap);
+    const pruneResult = await pruneDeleted(meta.cursor, doiMap, titleMap, creatorMap, itemMap);
 
     // Hold the cursor back when the trash window couldn't be read, so the next refresh
     // retries it. A Zotero with no trash endpoint at all: advance, surface on rebuild.
@@ -360,8 +390,10 @@
     await gm.set(K_DOI, doiMap);
     await gm.set(K_TITLE, titleMap);
     await gm.set(K_CREATORS, creatorMap);
+    await gm.set(K_ITEMS, itemMap);
     await gm.set(K_META, next);
-    return { meta: next, doiMap, titleMap, creatorMap };
+    liveness.clear(); // changed items must be verified again, including type edits/deletions
+    return { meta: next, doiMap, titleMap, creatorMap, itemMap };
   }
 
   // Deletions aren't in /items/top?since= — a trashed item just vanishes from it.
@@ -370,7 +402,7 @@
   // cursor as a {key: version} object. Evict those keys. Returns 'pruned' (window
   // read), 'unsupported' (no trash endpoint at all), or 'failed' (request broke) so
   // the caller can decide whether the cursor may advance past this window.
-  async function pruneDeleted(since, doiMap, titleMap, creatorMap) {
+  async function pruneDeleted(since, doiMap, titleMap, creatorMap, itemMap) {
     let body;
     try {
       ({ body } = await zoteroGet(`/items/trash?since=${since}&format=versions`));
@@ -384,7 +416,7 @@
       return 'failed'; // unparseable body — treat the window as unread
     }
     dlog('prune: /items/trash?since=' + since, '→', gone.size, 'trashed keys in window');
-    evictItemKeys(gone, doiMap, titleMap, creatorMap);
+    evictItemKeys(gone, doiMap, titleMap, creatorMap, itemMap);
     return 'pruned';
   }
 
@@ -606,6 +638,10 @@
     background-color: #5ec927;
     box-shadow: 0 0 .42em .07em rgba(126,224,33,.72), inset 0 0 .2em rgba(255,255,255,.4), 0 0 0 1px rgba(0,0,0,.16);
   }
+  .zotdot[data-zotdot="preprint"] {
+    background-color: #93c5fd;
+    box-shadow: 0 0 .42em .07em rgba(147,197,253,.72), inset 0 0 .2em rgba(255,255,255,.4), 0 0 0 1px rgba(0,0,0,.16);
+  }
   .zotdot[data-zotdot="miss"] {
     background-color: #ef3124;
     box-shadow: 0 0 .42em .07em rgba(239,49,36,.68), inset 0 0 .2em rgba(255,255,255,.35), 0 0 0 1px rgba(0,0,0,.16);
@@ -622,7 +658,7 @@
     box-shadow: inset 0 0 .2em rgba(0,0,0,.45), 0 0 0 1px rgba(0,0,0,.22);
     opacity: .72;
   }
-  .zotdot[data-zotdot="hit"], .zotdot[data-zotdot="title"] { cursor: pointer; }
+  .zotdot[data-zotdot="hit"], .zotdot[data-zotdot="preprint"], .zotdot[data-zotdot="title"] { cursor: pointer; }
   `;
 
   function injectCss() {
@@ -651,10 +687,11 @@
           return `In Zotero — title match confirmed by an author on this page\n${age}\nClick to open in Zotero`;
         }
         if (info.via === 'title') {
-          return `In Zotero — exact title match (no DOI on this page)\n${age}\nClick to open in Zotero`;
+          return `In Zotero — exact title match (DOI not matched)\n${age}\nClick to open in Zotero`;
         }
         return `In Zotero — DOI match (${info.doi})\n${age}\nClick to open in Zotero`;
       }
+      case STATE.PREPRINT: return `Preprint in Zotero — published version not confirmed in your library\n${age}\nClick to open the preprint in Zotero`;
       case STATE.TITLE: return `Probably in Zotero — title match, but the title is short enough to collide\n${age}\nClick to open in Zotero`;
       case STATE.MISS: return `Not in Zotero (${info.doi || 'no DOI found'})\n${age}`;
       default: return `Unknown — ${info.reason || 'Zotero not reachable'}\n${age}`;
@@ -695,9 +732,10 @@
 
   function paintDot(dot, state, info) {
     dot.dataset.zotdot = state;
+    dot.dataset.zotdotKey = info.key || '';
     dot.title = tooltip(state, info);
     dot.setAttribute('aria-label', tooltip(state, info).split('\n')[0]);
-    dot.onclick = (info.key && (state === STATE.HIT || state === STATE.TITLE))
+    dot.onclick = (info.key && (state === STATE.HIT || state === STATE.PREPRINT || state === STATE.TITLE))
       ? () => { location.href = `zotero://select/library/items/${info.key}`; }
       : null;
   }
@@ -733,15 +771,23 @@
   // clickable, and both carry a mapped key that a windowed delta can leave stale.
   function verifyAndCorrect(dot, verdict, info, index) {
     if (!dot || !index || !verdict.key) return;
-    if (verdict.state !== STATE.HIT && verdict.state !== STATE.TITLE) return;
+    if (verdict.state !== STATE.HIT && verdict.state !== STATE.PREPRINT && verdict.state !== STATE.TITLE) return;
     verifyLive(verdict.key).then(async (status) => {
       if (status !== 'dead') return;
-      evictItemKeys([verdict.key], index.doiMap, index.titleMap, index.creatorMap);
+      evictItemKeys([verdict.key], index.doiMap, index.titleMap, index.creatorMap, index.itemMap);
       await gm.set(K_DOI, index.doiMap);
       await gm.set(K_TITLE, index.titleMap);
       await gm.set(K_CREATORS, index.creatorMap);
+      await gm.set(K_ITEMS, index.itemMap);
       dlog('verify-on-green: key', verdict.key, 'is gone — evicted, repainting absent');
-      if (dot.isConnected) paintDot(dot, index.unusable ? STATE.UNKNOWN : STATE.MISS, { ...info, key: undefined });
+      if (dot.isConnected && dot.dataset.zotdotKey === verdict.key) {
+        const q = verdict.query;
+        const next = q ? decide(q.doi, q.title, index, q.pageAuthors)
+          : { state: index.unusable ? STATE.UNKNOWN : STATE.MISS, key: undefined };
+        const nextInfo = { ...info, ...next, key: next.key };
+        paintDot(dot, next.state, nextInfo);
+        verifyAndCorrect(dot, next, nextInfo, index);
+      }
     });
   }
 
@@ -765,20 +811,40 @@
   }
 
   function decide(doi, title, index, pageAuthors) {
+    return { ...decideMatch(doi, title, index, pageAuthors), query: { doi, title, pageAuthors } };
+  }
+
+  function decideMatch(doi, title, index, pageAuthors) {
     if (!index) return { state: STATE.UNKNOWN, reason: 'index not built yet' };
     // A mirror that can't answer "absent" must never say "absent"; hits still hold.
     const doiKey = lookupKey(index.doiMap, doi);
-    if (doi && doiKey) return { state: STATE.HIT, key: doiKey, doi };
     const t = normalizeTitle(title);
-    const titleKey = lookupKey(index.titleMap, t);
+    let titleKey = lookupKey(index.titleMap, t);
+    // A generic title can name unrelated papers. Select among author-confirmed
+    // candidates before applying publication precedence, not after discarding twins.
+    if (t && !titleIsDistinctive(t) && pageAuthors && index.itemMap) {
+      const candidates = Object.entries(index.itemMap).filter(([key, item]) => item.title === t
+        && authorsCorroborate(lookupKey(index.creatorMap, key), pageAuthors));
+      const candidate = candidates.find(([, item]) => item.itemType !== 'preprint') || candidates[0];
+      if (candidate) titleKey = candidate[0];
+    }
+    const confirmedState = (key) => lookupKey(index.itemMap, key)?.itemType === 'preprint' ? STATE.PREPRINT : STATE.HIT;
+    // A published title match can supersede a preprint DOI, but only when the
+    // existing title/author rules independently confirm that identity.
+    const confirmedTitle = titleKey && (titleIsDistinctive(t)
+      || authorsCorroborate(lookupKey(index.creatorMap, titleKey), pageAuthors));
+    if (doi && doiKey && !(confirmedState(doiKey) === STATE.PREPRINT
+        && confirmedTitle && confirmedState(titleKey) === STATE.HIT)) {
+      return { state: confirmedState(doiKey), key: doiKey, doi };
+    }
     if (t && titleKey) {
       // An exact match on a long distinctive title is green; Scholar has no DOI, so
       // holding every row at amber would be no signal. Short/generic titles stay amber.
-      if (titleIsDistinctive(t)) return { state: STATE.HIT, key: titleKey, doi, via: 'title' };
+      if (titleIsDistinctive(t)) return { state: confirmedState(titleKey), key: titleKey, doi, via: 'title' };
       // A short title alone collides, but a short title + an author printed on the
       // page is a different claim — promote to green.
       if (authorsCorroborate(lookupKey(index.creatorMap, titleKey), pageAuthors)) {
-        return { state: STATE.HIT, key: titleKey, doi, via: 'title+author' };
+        return { state: confirmedState(titleKey), key: titleKey, doi, via: 'title+author' };
       }
       return { state: STATE.TITLE, key: titleKey, doi, via: 'title' };
     }
@@ -916,12 +982,13 @@
     return !!meta && meta.complete === true && (meta.doiCount + meta.titleCount) > 0;
   }
 
-  function makeIndex(meta, doiMap, titleMap, creatorMap) {
+  function makeIndex(meta, doiMap, titleMap, creatorMap, itemMap) {
     const usable = indexIsUsable(meta);
     return {
       doiMap,
       titleMap,
       creatorMap: creatorMap || Object.create(null),
+      itemMap: itemMap || Object.create(null),
       unusable: !usable,
       unusableReason: usable ? ''
         : (meta && meta.complete !== true
@@ -937,7 +1004,9 @@
     if (!doiMap) return { meta: null, index: null };
     const titleMap = await gm.get(K_TITLE, {});
     const creatorMap = await gm.get(K_CREATORS, {});
-    return { meta, index: makeIndex(meta, doiMap, titleMap, creatorMap) };
+    const itemMap = await gm.get(K_ITEMS, null);
+    if (!itemMap) return { meta: null, index: null };
+    return { meta, index: makeIndex(meta, doiMap, titleMap, creatorMap, itemMap) };
   }
 
   async function main() {
@@ -988,12 +1057,12 @@
       if (!index) {
         const built = await buildIndex();
         meta = built.meta;
-        index = makeIndex(built.meta, built.doiMap, built.titleMap, built.creatorMap);
+        index = makeIndex(built.meta, built.doiMap, built.titleMap, built.creatorMap, built.itemMap);
       } else if (Date.now() - (meta.checkedAt || 0) > REFRESH_INTERVAL_MS) {
         const refreshed = await refreshIndex(meta);
         if (refreshed) {
           meta = refreshed.meta;
-          index = makeIndex(refreshed.meta, refreshed.doiMap, refreshed.titleMap, refreshed.creatorMap);
+          index = makeIndex(refreshed.meta, refreshed.doiMap, refreshed.titleMap, refreshed.creatorMap, refreshed.itemMap);
         } else {
           meta = { ...meta, checkedAt: Date.now() };
         }
@@ -1021,7 +1090,7 @@
         const refreshed = await refreshIndex(meta);
         if (refreshed) {
           meta = refreshed.meta;
-          index = makeIndex(refreshed.meta, refreshed.doiMap, refreshed.titleMap, refreshed.creatorMap);
+          index = makeIndex(refreshed.meta, refreshed.doiMap, refreshed.titleMap, refreshed.creatorMap, refreshed.itemMap);
           rescan();
         } else {
           meta = { ...meta, checkedAt: Date.now() };
@@ -1046,7 +1115,10 @@
           scan(null, { builtAt: 0, checkedAt: 0 });
           const built = await buildIndex();
           console.info('[zotdot] rebuilt:', built.meta);
-          scan(makeIndex(built.meta, built.doiMap, built.titleMap, built.creatorMap), built.meta);
+          meta = built.meta;
+          index = makeIndex(built.meta, built.doiMap, built.titleMap, built.creatorMap, built.itemMap);
+          liveness.clear();
+          rescan();
         });
         GM_registerMenuCommand('zotdot: show index status', async () => {
           const m = await gm.get(K_META, null);
@@ -1073,6 +1145,7 @@
     // Network/storage-backed internals, exported so a node harness can drive the
     // full sync flow against a live Zotero (they no-op safely without GM_* shims).
     buildIndex, refreshIndex, pruneDeleted, loadIndex, gm, verifyLive,
+    rebuildMaps, tooltip, paintDot, verifyAndCorrect, CSS, STATE,
   };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = testable;

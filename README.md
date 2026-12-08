@@ -4,16 +4,19 @@ A userscript that shows at a glance whether papers you browse are already in you
 
 It works on article pages and search-result listings across sites such as PubMed, Google Scholar, bioRxiv, and other publishers and scholarly databases.
 
-## The four states
+## The five states
 
 | Dot | Meaning |
 |---|---|
-| 🟢 **Green** | In your Zotero library. Matched by DOI, or by an exact distinctive title when no DOI is available. Click to open the item in Zotero. |
+| 🟢 **Green** | A non-preprint item is in your Zotero library. Matched by DOI, or by a confirmed title match. Click to open the item in Zotero. |
+| 🔵 **Light blue** | A matching preprint is in your library; the published version is not confirmed. Click to open the preprint. A confirmed non-preprint match takes priority and turns the dot green. |
 | 🔴 **Red** | Not in your library. Shown only when the local index is available and complete. |
 | 🟠 **Amber** | Possible title match, but the title is too short or generic to be reliable without corroborating metadata. Click to open the candidate item. |
 | ⚪ **Grey (dashed)** | Unknown — the index has not been built yet, so zotdot cannot tell whether the paper is present. Once built, the index keeps answering even if Zotero is later closed. |
 
-Hover over a dot to see its state, matched Zotero item key, and index age.
+Hover over a dot to see its state and index age.
+
+Preprint status comes from Zotero's **Preprint** item type, not the PDF contents. A preprint incorrectly saved as a journal article cannot be distinguished automatically. Short or ambiguous title-only matches stay amber. Published and preprint versions with substantially different titles and different DOIs cannot be linked by this local index.
 
 ## Install
 
