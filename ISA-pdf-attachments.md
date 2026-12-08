@@ -2,8 +2,8 @@
 title: Distinguish published items without PDF attachments
 slug: zotdot-pdf-attachments
 principal_stated_goal: "make that the green appears darker if the item is in Zotero BUT there are no pdf attachement to it."
-phase: review
-progress: 0/4
+phase: build
+progress: 3/4
 ---
 # Distinguish published items without PDF attachments
 
@@ -20,19 +20,23 @@ Bright green retains its current shade for a confirmed PDF attachment. Dark gree
 - Changing preprint color based on PDF availability.
 
 ## Claims
-- [ ] C1 · Confirmed non-preprint matches with at least one PDF file attachment remain bright green; confirmed matches with no PDF file attachment are dark green with an explicit clickable tooltip. Probe: classification/render tests covering PDFs, linked files, HTML, notes and URL-only links.
-- [ ] C2 · PDF availability follows the selected published item, not its preprint twin, citation key, or aggregate child count. Probe: duplicate fixtures with opposite PDF availability and candidate-selection tests.
-- [ ] C3 · Adding/removing a PDF attachment refreshes the dot without a manual index rebuild, and an unreadable attachment query never asserts that no PDF exists. Probe: mocked add/remove/error/partial-pagination refresh tests.
+- [x] C1 · Confirmed non-preprint matches with at least one PDF file attachment remain bright green; confirmed matches with no PDF file attachment are dark green with an explicit clickable tooltip. Probe: classification/render tests covering PDFs, linked files, HTML, notes and URL-only links. Evidence: `bun test`, 39 pass / 149 assertions, checks bright/dark/unknown rendered states, explicit tooltips and item click links; imported/linked PDF files accepted, URL-only and non-PDF children excluded.
+- [x] C2 · PDF availability follows the selected published item, not its preprint twin, citation key, or aggregate child count. Probe: duplicate fixtures with opposite PDF availability and candidate-selection tests. Evidence: tests keep published item selected over preprint and request its own children, never the twin's. Existing both-order candidate fixtures remain green-membership hits before attachment resolution.
+- [x] C3 · Adding/removing a PDF attachment refreshes the dot without a manual index rebuild, and an unreadable attachment query never asserts that no PDF exists. Probe: mocked add/remove/error/partial-pagination refresh tests. Evidence: no-PDF→PDF→no-PDF→query-error yields dark→bright→dark→unknown; no-op/error membership refresh still rescans; later child pages inspected, truncated responses remain unknown.
 - [ ] C4 · The reported article with a metadata-only published library item returns dark green against the live local API. Probe: read-only local API check and browser screenshot after installation.
 
 ## Anti-claims
 - [ ] A1 · No library writes, PDF downloads or external metadata requests are added. Probe: source/diff review and public guard.
-- [ ] A2 · Confirmed preprints remain light blue, uncertain matches amber, absent red, and unknown grey. Probe: existing regression suite plus attachment-state tests.
-- [ ] A3 · Attachment refresh remains bounded to matched items or a comparably bounded incremental index path, not a full-library attachment scan on each page/focus. Probe: request-count tests and caller inspection.
+- [x] A2 · Confirmed preprints remain light blue, uncertain matches amber, absent red, and unknown grey. Probe: existing regression suite plus attachment-state tests. Evidence: 39 tests pass, preprint/amber/miss/unknown unchanged and never trigger children requests.
+- [x] A3 · Attachment refresh remains bounded to matched items or a comparably bounded incremental index path, not a full-library attachment scan on each page/focus. Probe: request-count tests and caller inspection. Evidence: eight concurrent dots produce one liveness plus one children request; warm rescans add zero requests; TTL checks only selected published keys, pagination capped at 20 pages.
 
 ## Decisions
+- 2026-12-08 · **Approved (Vincent):** "approved". Userscript PDF distinction before the already-approved reader port; read-only per-matched-item checks, no file-byte validation.
 - 2026-12-08 · Reader preprint scope approved by Vincent: "yes. But before that, make another fix (that will cary over to zotero too)". This userscript attachment distinction comes first; reader implementation will carry both changes.
 - 2026-12-08 · Proposed shades: existing bright green #5ec927; dark green #2f6514. PDF means an attachment record representing a PDF file, not proof that its local file is currently accessible.
 
 ## Log
+- 2026-12-08 · Built 0.8.20: published-dot render state resolves to bright/dark/grey from a session-local, 15-second per-key children check. Membership decide rules and persistent index schema unchanged. Grey tooltip explicitly says membership known but attachment status unknown. Async paint-version guard prevents stale checks repainting changed verdicts.
+- 2026-12-08 · Read-only EXOM probe with updated source: reported published item attachment status `absent`, renderState `no-pdf`; sampled genuine PDF attachment is imported_url/application/pdf and its parent's status is `present`. Full `bun test`: 39 pass, 149 assertions.
+- 2026-12-08 · Fresh Pi review zotdot-pdf-review in DEV/OPS (t1n0): no confirmed bugs, 39 tests pass; mocked C1–C3 supported, C4 live-browser check remains with parent. Actual API pagination not independently exercised. TTL/poll timing can take roughly 30 seconds, not a strict 15-second update guarantee. Child closed after report review; second-vendor audit not run because parent is Codex.
 - 2026-12-08 · Read-only local API confirms the reported published article is a journalArticle with zero children; its children endpoint returns an empty array, zero PDFs. Existing userscript's index contains no attachment status, and its per-item liveness check does not inspect children. Draft awaiting review before code changes.

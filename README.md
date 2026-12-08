@@ -4,15 +4,16 @@ A userscript that shows at a glance whether papers you browse are already in you
 
 It works on article pages and search-result listings across sites such as PubMed, Google Scholar, bioRxiv, and other publishers and scholarly databases.
 
-## The five states
+## The six states
 
 | Dot | Meaning |
 |---|---|
-| 🟢 **Green** | A non-preprint item is in your Zotero library. Matched by DOI, or by a confirmed title match. Click to open the item in Zotero. |
+| 🟢 **Bright green** | A non-preprint item is in your Zotero library **with a PDF attachment**. Matched by DOI, or by a confirmed title match. Click to open the item in Zotero. |
+| 🟢 **Dark green** | A non-preprint item is in your library **without a PDF attachment**. Click to open the item in Zotero. |
 | 🔵 **Light blue** | A matching preprint is in your library; the published version is not confirmed. Click to open the preprint. A confirmed non-preprint match takes priority and turns the dot green. |
 | 🔴 **Red** | Not in your library. Shown only when the local index is available and complete. |
 | 🟠 **Amber** | Possible title match, but the title is too short or generic to be reliable without corroborating metadata. Click to open the candidate item. |
-| ⚪ **Grey (dashed)** | Unknown — the index has not been built yet, so zotdot cannot tell whether the paper is present. Once built, the index keeps answering even if Zotero is later closed. |
+| ⚪ **Grey** | Unknown — either library membership is not known yet, or membership is confirmed but the PDF attachment check is pending/unavailable. The tooltip distinguishes these cases; a confirmed library item remains clickable. |
 
 Hover over a dot to see its state and index age.
 
@@ -73,7 +74,7 @@ It uses:
 - no telemetry
 - no writes to your Zotero library
 
-zotdot checks whether a paper is present in the library; it does not track whether the item has a PDF attachment.
+For confirmed non-preprint matches, zotdot checks that item's attachment records through the same local API. Results are shared across dots on the page and refreshed at most once per 15 seconds while the page is visible. Notes, HTML snapshots and URL-only attachments do not count as PDF files. This checks the attachment record, not whether its file is currently accessible on disk. Preprints remain light blue regardless of PDF availability.
 
 <details>
 <summary><strong>Why does zotdot need these userscript permissions?</strong></summary>

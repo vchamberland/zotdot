@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         zotdot
 // @namespace    zotdot
-// @version      0.8.19
+// @version      0.8.20
 // @description  Shows whether papers on article and search-result pages are already in your local Zotero library
 // @author       Vincent Chamberland
 // @license      MIT
@@ -34,7 +34,7 @@
   const PAGE_SIZE = 500;          // local API honors this; the web API caps at 100
   const MAX_PAGES = 40;           // hard stop, ~20k top-level items
   const REFRESH_INTERVAL_MS = 120000;
-  const VERSION = '0.8.19';
+  const VERSION = '0.8.20';
   // Must NOT contain "Mozilla/" — see the note in gm.request().
   const UA = `zotdot/${VERSION} (local Zotero client)`;
   // Opt-in console tracing, toggled from the userscript menu, persisted in GM
@@ -59,6 +59,8 @@
   const STATE = {
     HIT: 'hit',         // green  — non-preprint match in library
     PREPRINT: 'preprint', // light blue — confirmed match to a preprint
+    NO_PDF: 'no-pdf',   // dark green — published match, no PDF file attachment
+    PDF_UNKNOWN: 'pdf-unknown', // grey — membership known, attachment check unavailable
     MISS: 'miss',       // red    — DOI absent from a fresh index
     TITLE: 'title',     // amber  — no DOI match, but the title matches
     UNKNOWN: 'unknown', // grey   — Zotero unreachable, or index not built yet
@@ -638,6 +640,10 @@
     background-color: #5ec927;
     box-shadow: 0 0 .42em .07em rgba(126,224,33,.72), inset 0 0 .2em rgba(255,255,255,.4), 0 0 0 1px rgba(0,0,0,.16);
   }
+  .zotdot[data-zotdot="no-pdf"] {
+    background-color: #2f6514;
+    box-shadow: inset 0 0 .2em rgba(255,255,255,.25), 0 0 0 1px rgba(0,0,0,.16);
+  }
   .zotdot[data-zotdot="preprint"] {
     background-color: #93c5fd;
     box-shadow: 0 0 .42em .07em rgba(147,197,253,.72), inset 0 0 .2em rgba(255,255,255,.4), 0 0 0 1px rgba(0,0,0,.16);
@@ -650,7 +656,7 @@
     background-color: #f97116;
     box-shadow: 0 0 .42em .07em rgba(249,113,22,.7), inset 0 0 .2em rgba(255,255,255,.38), 0 0 0 1px rgba(0,0,0,.16);
   }
-  .zotdot[data-zotdot="unknown"] {
+  .zotdot[data-zotdot="unknown"], .zotdot[data-zotdot="pdf-unknown"] {
     background-color: #6b7280;
     background-image:
       radial-gradient(circle at 34% 27%, rgba(255,255,255,.45) 0%, rgba(255,255,255,.12) 30%, rgba(255,255,255,0) 58%),
@@ -658,7 +664,7 @@
     box-shadow: inset 0 0 .2em rgba(0,0,0,.45), 0 0 0 1px rgba(0,0,0,.22);
     opacity: .72;
   }
-  .zotdot[data-zotdot="hit"], .zotdot[data-zotdot="preprint"], .zotdot[data-zotdot="title"] { cursor: pointer; }
+  .zotdot[data-zotdot="hit"], .zotdot[data-zotdot="no-pdf"], .zotdot[data-zotdot="pdf-unknown"], .zotdot[data-zotdot="preprint"], .zotdot[data-zotdot="title"] { cursor: pointer; }
   `;
 
   function injectCss() {
@@ -684,13 +690,15 @@
     switch (state) {
       case STATE.HIT: {
         if (info.via === 'title+author') {
-          return `In Zotero — title match confirmed by an author on this page\n${age}\nClick to open in Zotero`;
+          return `In Zotero — PDF attached; title match confirmed by an author on this page\n${age}\nClick to open in Zotero`;
         }
         if (info.via === 'title') {
-          return `In Zotero — exact title match (DOI not matched)\n${age}\nClick to open in Zotero`;
+          return `In Zotero — PDF attached; exact title match (DOI not matched)\n${age}\nClick to open in Zotero`;
         }
-        return `In Zotero — DOI match (${info.doi})\n${age}\nClick to open in Zotero`;
+        return `In Zotero — PDF attached; DOI match (${info.doi})\n${age}\nClick to open in Zotero`;
       }
+      case STATE.NO_PDF: return `In Zotero — no PDF attachment\n${age}\nClick to open in Zotero`;
+      case STATE.PDF_UNKNOWN: return `In Zotero — PDF attachment status unknown (checking or unavailable)\n${age}\nClick to open in Zotero`;
       case STATE.PREPRINT: return `Preprint in Zotero — published version not confirmed in your library\n${age}\nClick to open the preprint in Zotero`;
       case STATE.TITLE: return `Probably in Zotero — title match, but the title is short enough to collide\n${age}\nClick to open in Zotero`;
       case STATE.MISS: return `Not in Zotero (${info.doi || 'no DOI found'})\n${age}`;
@@ -730,12 +738,19 @@
     return dot;
   }
 
+  function resolvePdfState(state, status) {
+    if (state !== STATE.HIT) return state;
+    return status === 'present' ? STATE.HIT : status === 'absent' ? STATE.NO_PDF : STATE.PDF_UNKNOWN;
+  }
+
   function paintDot(dot, state, info) {
+    state = resolvePdfState(state, info.pdfStatus || pdfChecks.get(info.key)?.status);
+    dot._zotdotPaintVersion = (dot._zotdotPaintVersion || 0) + 1;
     dot.dataset.zotdot = state;
     dot.dataset.zotdotKey = info.key || '';
     dot.title = tooltip(state, info);
     dot.setAttribute('aria-label', tooltip(state, info).split('\n')[0]);
-    dot.onclick = (info.key && (state === STATE.HIT || state === STATE.PREPRINT || state === STATE.TITLE))
+    dot.onclick = (info.key && (state === STATE.HIT || state === STATE.NO_PDF || state === STATE.PDF_UNKNOWN || state === STATE.PREPRINT || state === STATE.TITLE))
       ? () => { location.href = `zotero://select/library/items/${info.key}`; }
       : null;
   }
@@ -767,20 +782,74 @@
     return p;
   }
 
-  // Applies to green (HIT) and amber (TITLE): both assert membership and are
-  // clickable, and both carry a mapped key that a windowed delta can leave stale.
+  // Attachment checks are session-local and bounded to confirmed published matches.
+  // Recheck even when the top-level library version does not move: adding/removing
+  // a child need not appear in /items/top?since=. Never infer PDF type from child count.
+  const PDF_CHECK_MS = 15000;
+  const pdfChecks = new Map(); // key -> {status, checkedAt, pending?}
+  function isPdfAttachment(item, parentKey) {
+    const d = item && item.data;
+    return !!d && !d.deleted && d.itemType === 'attachment'
+      && (!d.parentItem || d.parentItem === parentKey)
+      && String(d.contentType || '').toLowerCase() === 'application/pdf'
+      && ['imported_file', 'imported_url', 'linked_file'].includes(d.linkMode);
+  }
+
+  async function checkPdf(key) {
+    const cached = pdfChecks.get(key);
+    if (cached?.pending) return cached.pending;
+    if (cached && Date.now() - cached.checkedAt < PDF_CHECK_MS) return cached.status;
+    const entry = { status: cached?.status || 'unknown', checkedAt: 0 };
+    const pending = (async () => {
+      let status = 'unknown';
+      try {
+        let start = 0;
+        for (let page = 0; page < 20; page++) {
+          const { body, headers } = await zoteroGet(`/items/${key}/children?format=json&limit=100&start=${start}`);
+          const items = asItemArray(JSON.parse(body));
+          if (items.some((item) => isPdfAttachment(item, key))) { status = 'present'; break; }
+          start += items.length;
+          const total = Number(headers['total-results']);
+          if ((Number.isFinite(total) && total >= 0 && start >= total)
+              || (!Number.isFinite(total) && items.length < 100)) {
+            status = 'absent'; break;
+          }
+          // An empty page before the declared end is incomplete, not proof of absence.
+          if (!items.length) break;
+        }
+      } catch (e) { /* unknown, never a false absence */ }
+      entry.status = status;
+      entry.checkedAt = Date.now();
+      delete entry.pending;
+      return status;
+    })();
+    entry.pending = pending;
+    pdfChecks.set(key, entry);
+    return pending;
+  }
+
+  // Every membership state still gets the original dead-item verification.
   function verifyAndCorrect(dot, verdict, info, index) {
     if (!dot || !index || !verdict.key) return;
     if (verdict.state !== STATE.HIT && verdict.state !== STATE.PREPRINT && verdict.state !== STATE.TITLE) return;
+    const paintVersion = dot._zotdotPaintVersion;
     verifyLive(verdict.key).then(async (status) => {
-      if (status !== 'dead') return;
+      if (status !== 'dead') {
+        if (verdict.state !== STATE.HIT) return;
+        const pdfStatus = await checkPdf(verdict.key);
+        if (dot.isConnected && dot.dataset.zotdotKey === verdict.key && dot._zotdotPaintVersion === paintVersion) {
+          paintDot(dot, verdict.state, { ...info, pdfStatus });
+        }
+        return;
+      }
+      pdfChecks.delete(verdict.key);
       evictItemKeys([verdict.key], index.doiMap, index.titleMap, index.creatorMap, index.itemMap);
       await gm.set(K_DOI, index.doiMap);
       await gm.set(K_TITLE, index.titleMap);
       await gm.set(K_CREATORS, index.creatorMap);
       await gm.set(K_ITEMS, index.itemMap);
       dlog('verify-on-green: key', verdict.key, 'is gone — evicted, repainting absent');
-      if (dot.isConnected && dot.dataset.zotdotKey === verdict.key) {
+      if (dot.isConnected && dot.dataset.zotdotKey === verdict.key && dot._zotdotPaintVersion === paintVersion) {
         const q = verdict.query;
         const next = q ? decide(q.doi, q.title, index, q.pageAuthors)
           : { state: index.unusable ? STATE.UNKNOWN : STATE.MISS, key: undefined };
@@ -1091,12 +1160,15 @@
         if (refreshed) {
           meta = refreshed.meta;
           index = makeIndex(refreshed.meta, refreshed.doiMap, refreshed.titleMap, refreshed.creatorMap, refreshed.itemMap);
-          rescan();
         } else {
           meta = { ...meta, checkedAt: Date.now() };
         }
+        // Child attachment changes can leave the parent delta empty. A no-op
+        // membership refresh must still run the bounded attachment checks.
+        rescan();
       } catch (e) {
         // Zotero went away mid-session: keep the last good dots, retry next tick.
+        rescan();
       } finally {
         refreshing = false;
       }
@@ -1146,6 +1218,7 @@
     // full sync flow against a live Zotero (they no-op safely without GM_* shims).
     buildIndex, refreshIndex, pruneDeleted, loadIndex, gm, verifyLive,
     rebuildMaps, tooltip, paintDot, verifyAndCorrect, CSS, STATE,
+    isPdfAttachment, checkPdf, resolvePdfState,
   };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = testable;
