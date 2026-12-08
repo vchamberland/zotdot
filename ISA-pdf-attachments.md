@@ -2,8 +2,8 @@
 title: Distinguish published items without PDF attachments
 slug: zotdot-pdf-attachments
 principal_stated_goal: "make that the green appears darker if the item is in Zotero BUT there are no pdf attachement to it."
-phase: build
-progress: 3/4
+phase: complete
+progress: 4/4
 ---
 # Distinguish published items without PDF attachments
 
@@ -25,7 +25,7 @@ Bright green retains its current shade for a confirmed PDF attachment. Orange me
 - [x] C3 · Adding/removing a PDF attachment refreshes the dot without a manual index rebuild, and an unreadable attachment query never asserts that no PDF exists. Probe: mocked add/remove/error/partial-pagination refresh tests. Evidence: no-PDF→PDF→no-PDF→query-error yields dark→bright→dark→unknown; no-op/error membership refresh still rescans; later child pages inspected, truncated responses remain unknown.
 - C4 · [SUPERSEDED by C6 — Vincent requested orange instead of dark green] The reported article with a metadata-only published library item returns dark green against the live local API. Probe: read-only local API check and browser screenshot after installation. Evidence: Vincent: "yes that worked" with a screenshot read in-session showing the dark-green dot, before requesting orange.
 - [x] C5 · Confirmed published matches with PDF attachments are green and those without are orange with the same explicit clickable tooltip. Probe: classification/render tests including the no-pdf CSS rule. Evidence: `bun test` 39 tests pass, 149 assertions; CSS regression asserts orange #f97116 specifically on no-pdf.
-- [ ] C6 · The installed userscript shows orange on the reported metadata-only article. Probe: browser screenshot after update installation.
+- [x] C6 · The installed userscript shows orange on the reported metadata-only article. Probe: browser screenshot after update installation. Evidence: Vincent confirmed "ok that works now" after installing 0.8.21 and reloading; earlier live DOM proved the stale installed dark-green CSS, while released code was independently verified orange. Final visible result confirmed by Vincent rather than an additional screenshot.
 
 ## Anti-claims
 - [x] A1 · No library writes, PDF downloads or external metadata requests are added. Probe: source/diff review and public guard. Evidence: source/diff read, all network calls remain GET to loopback; public guard exits 0 over new history/tree; no library edits or downloads performed.
@@ -39,6 +39,7 @@ Bright green retains its current shade for a confirmed PDF attachment. Orange me
 - 2026-12-08 · Proposed shades: existing bright green #5ec927; dark green #2f6514. PDF means an attachment record representing a PDF file, not proof that its local file is currently accessible.
 
 ## Log
+- 2026-12-08 · Vincent confirmed orange: "ok that works now". Userscript stage complete. The initial persistent dark green was reproduced on a fresh article tab through Interceptor computed style; public raw files were already 0.8.21/orange. A fresh commit-pinned installer resolved the stale running version. Older installer-tab closure was refused by browser ownership/timeout checks; no claim that those tabs were closed. Reader port starts next with all approved color rules.
 - 2026-12-08 · Read Vincent's screenshot confirming the 0.8.20 dark-green no-PDF dot. Applied requested orange lamp styling in 0.8.21; matching/attachment logic unchanged. README explains shared orange with uncertain-title state. Color-specific regression updated; browser installation confirmation remains open.
 - 2026-12-08 · Released 0.8.20, commit 2256b5d. Forgejo and public GitHub main independently verified at that SHA. EXOM fast-forwarded; GitHub push succeeded via EXOM pseudo-TTY with GPG_TTY set, no credentials handled. Interceptor gate passed; commit-pinned raw URL opened Violentmonkey installer (tab 253442189). Cross-extension automation refused as expected; installation and screenshot await Vincent. No temporary server started for this update.
 - 2026-12-08 · Built 0.8.20: published-dot render state resolves to bright/dark/grey from a session-local, 15-second per-key children check. Membership decide rules and persistent index schema unchanged. Grey tooltip explicitly says membership known but attachment status unknown. Async paint-version guard prevents stale checks repainting changed verdicts.
