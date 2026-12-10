@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         zotdot
 // @namespace    zotdot
-// @version      0.8.21
+// @version      0.8.22
 // @description  Shows whether papers on article and search-result pages are already in your local Zotero library
 // @author       Vincent Chamberland
 // @license      MIT
@@ -34,7 +34,7 @@
   const PAGE_SIZE = 500;          // local API honors this; the web API caps at 100
   const MAX_PAGES = 40;           // hard stop, ~20k top-level items
   const REFRESH_INTERVAL_MS = 120000;
-  const VERSION = '0.8.21';
+  const VERSION = '0.8.22';
   // Must NOT contain "Mozilla/" — see the note in gm.request().
   const UA = `zotdot/${VERSION} (local Zotero client)`;
   // Opt-in console tracing, toggled from the userscript menu, persisted in GM
@@ -534,7 +534,7 @@
     '.citation-list', '#bibliography', '.bibliography', 'section[id*="bibl" i]',
     '.c-article-references', '#Bib1', '[id^="Bib"]', '.article-references',
     '.ref-cit-blk', '.cit-pub-id-doi', '#reference-list', '.reference-list',
-    '[data-title="References"]', 'section[aria-labelledby*="ref" i]',
+    '[data-title="References"]', 'section[aria-labelledby*="ref" i]', '.refList',
   ].join(',');
 
   function inReferenceZone(node) {
@@ -618,6 +618,34 @@
     // A known host with no rows yet (loading/empty) is still not an article page —
     // return the host adapter so the single-paper branch doesn't badge nav headings.
     return onThisHost[0] || null;
+  }
+
+  // Single-paper pages of single-page apps that expose no citation_* meta and no
+  // doi.org link for the paper itself: the title and the DOI exist only as rendered
+  // text. Hosts also match EZproxy's hyphenated form (www-webofscience-com.proxy…).
+  const PAPER_ADAPTERS = [
+    // Web of Science full record: DOI printed as "DOI: 10.x/y" in the title card.
+    { host: /webofscience[.-]com/i, path: /\/full-record\//i, title: 'h1.full-record-title-card__title', doi: '.full-record-title-card__journal-meta' },
+    // APA PsycNet record (.citation) and full text (.articleCitationText). The first
+    // h1 on the page is a visually hidden site heading; the paper's is under main.
+    // Path-gated: search and browse pages carry a main h1 that is not a paper.
+    { host: /psycnet[.-]apa[.-]org/i, path: /^\/(record|fulltext|doiLanding)\b/i, title: 'main h1', doi: '.articleCitationText, .citation' },
+  ];
+
+  function paperAdapterFor(hostname) {
+    return PAPER_ADAPTERS.find((a) => a.host.test(hostname)) || null;
+  }
+
+  // The paper this SPA page shows, or null until its title has rendered.
+  function sitePaper(doc, loc) {
+    const a = paperAdapterFor(loc.hostname);
+    if (!a || !a.path.test(loc.pathname)) return null;
+    const titleEl = doc.querySelector(a.title);
+    const title = titleEl ? (titleEl.textContent || '').trim() : '';
+    if (!title) return null;
+    const doiEl = doc.querySelector(a.doi);
+    const doi = doiEl ? (findDoisInText(doiEl.textContent)[0] || '') : '';
+    return { titleEl, title, doi };
   }
 
   // ──────────────────────────────────────────────────────────── page: rendering
@@ -949,7 +977,8 @@
 
   function scan(index, meta) {
     const info0 = { builtAt: meta.builtAt, checkedAt: meta.checkedAt };
-    const pageDoi = metaDoi(document) || '';
+    const site = sitePaper(document, location);
+    const pageDoi = metaDoi(document) || (site && site.doi) || '';
 
     // An article page embedding a results-shaped list ("related articles") is still an
     // article page: its own citation_doi outranks any row match, so the dot lands on it.
@@ -978,20 +1007,25 @@
     }
 
     // Single-paper page.
-    const title = metaTitle(document);
+    const title = site ? site.title : metaTitle(document);
     const anchors = findDoiAnchors(document.body || document);
 
     // Badge the article title whenever the page has a paper identity, not only as a
     // DOI fallback: some publishers print the DOI only in a footer citation block,
     // long after you've scrolled past. The title is always at the top.
-    const hasIdentity = !!pageDoi || !!document.querySelector('meta[name="citation_title" i]');
+    const hasIdentity = !!site || !!pageDoi || !!document.querySelector('meta[name="citation_title" i]');
     let painted = 0;
     if (hasIdentity) {
-      const titleEl = articleTitleElement();
+      const titleEl = site ? site.titleEl : articleTitleElement();
       if (titleEl) {
         const v = decide(pageDoi, title, index);
-        const dot = placeDot(titleEl, v.state, { ...info0, ...v },
-          pageDoi || normalizeTitle(title) || 'article-title', true);
+        const key = pageDoi || normalizeTitle(title) || 'article-title';
+        // An SPA can keep the same title element across in-app navigation to another
+        // paper; a dot left from the previous paper would show its verdict here.
+        for (const old of titleEl.querySelectorAll(':scope > .zotdot')) {
+          if (old.dataset.zotdotFor !== key) old.remove();
+        }
+        const dot = placeDot(titleEl, v.state, { ...info0, ...v }, key, true);
         verifyAndCorrect(dot, v, { ...info0, ...v }, index);
         painted += 1;
       }
@@ -1025,7 +1059,22 @@
     if (document.querySelector('a[href*="doi.org/"]')) return true;
     // A citation_title alone marks a paper page even without a DOI (HAL posters, SPAs).
     if (document.querySelector('meta[name="citation_title" i]')) return true;
+    if (sitePaper(document, location)) return true;
     return false;
+  }
+
+  // Web of Science and PsycNet are single-page apps: a search page becomes a paper
+  // page by in-app navigation, without a reload, and a slow full record can outlast
+  // the ~9s check above. On those hosts only, keep a cheap check running while the
+  // tab is visible, and start once a paper renders.
+  function waitForSitePaper() {
+    if (!paperAdapterFor(location.hostname)) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const id = setInterval(() => {
+        if (document.visibilityState !== 'visible') return;
+        if (pageLooksLikeAPaper()) { clearInterval(id); resolve(true); }
+      }, 1500);
+    });
   }
 
   // SPAs (IEEE Xplore, HAL, many publisher apps) render paper markers after
@@ -1081,7 +1130,7 @@
   async function main() {
     // @match is *://*/*, so bail on non-paper pages before touching storage/network —
     // but give SPAs a few seconds to render their markers first.
-    if (!(await ensureLooksLikeAPaper())) return;
+    if (!(await ensureLooksLikeAPaper()) && !(await waitForSitePaper())) return;
 
     DEBUG = await gm.get('zotdot.debug', false);
     console.info(`[zotdot] v${VERSION} loaded${DEBUG ? ' (debug on)' : ''}`);
@@ -1218,7 +1267,7 @@
     // full sync flow against a live Zotero (they no-op safely without GM_* shims).
     buildIndex, refreshIndex, pruneDeleted, loadIndex, gm, verifyLive,
     rebuildMaps, tooltip, paintDot, verifyAndCorrect, CSS, STATE,
-    isPdfAttachment, checkPdf, resolvePdfState,
+    isPdfAttachment, checkPdf, resolvePdfState, sitePaper, scan,
   };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = testable;

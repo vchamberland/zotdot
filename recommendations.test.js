@@ -39,6 +39,7 @@ function setup(hostname = 'www.nature.com') {
     },
     STATE: { HIT: 'hit', MISS: 'miss', UNKNOWN: 'unknown', TITLE: 'title' },
     metaDoi: () => '10.1038/main',
+    sitePaper: () => null,
     metaTitle: () => main.textContent,
     articleTitleElement: () => main,
     activeAdapter: () => { throw new Error('Article must not become a listing'); },
@@ -49,7 +50,9 @@ function setup(hostname = 'www.nature.com') {
     index,
     meta: { builtAt: 1, checkedAt: 2 },
   };
-  main.appendChild = (dot) => { dot.isConnected = true; dots.push(dot); };
+  const mainKids = [];
+  main.appendChild = (dot) => { dot.isConnected = true; dot.className = 'zotdot'; mainKids.push(dot); dots.push(dot); };
+  main.querySelectorAll = (s) => { expect(s).toBe(':scope > .zotdot'); return mainKids; };
   return { context, dots, cards };
 }
 function run(context) {

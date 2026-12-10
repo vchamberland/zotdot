@@ -51,6 +51,8 @@ Sites checked but not working yet. Currently empty.
 
 ## Roadmap — not yet validated
 
+**Web of Science full record and APA PsycNet record / full text (v0.8.22):** both are single-page apps with no citation meta, so a site adapter reads the title heading and the DOI printed as text (WoS title card; PsycNet `.citation` / `.articleCitationText`), and keeps checking on those hosts so in-app navigation to a record is picked up. Selectors checked on the live pages (WOS:001678539100035, PsycNet 2025-44166-001 and 2014-03483-001); dot placement not yet confirmed with the script installed.
+
 **Nature inline recommendations (v0.8.18):** selector and all three card DOIs checked against retrieved article HTML; regression tests cover independent identities, title fallback, incomplete indexes, rescans and late-added cards. Live browser placement is not yet verified.
 
 **Search / results surfaces** zotdot carries adapters for but that aren't
