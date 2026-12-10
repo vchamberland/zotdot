@@ -14,6 +14,7 @@ per result row).
 
 | Site | Example URL | Verified | Notes |
 |------|-------------|----------|-------|
+| APA PsycNet | https://psycnet.apa.org/fulltext/2025-44166-001.html | 2026-12-10 | SPA, no citation meta; title from `main h1`, DOI from the citation text, record and full-text pages (v0.8.22) |
 | Annual Reviews | https://www.annualreviews.org | 2026-08-18 | |
 | arXiv | https://arxiv.org/abs/2505.03308 | 2026-08-18 | dot on the paper title (v0.8.3) |
 | BioRxiv | https://www.biorxiv.org | 2026-08-18 | |
@@ -33,6 +34,7 @@ per result row).
 | PubMed Central | https://pmc.ncbi.nlm.nih.gov | 2026-08-18 | |
 | Science | https://www.science.org | 2026-08-18 | |
 | Springer Nature Link | https://link.springer.com | 2026-08-18 | |
+| Web of Science | https://www.webofscience.com/wos/woscc/full-record/WOS:001678539100035 | 2026-12-10 | SPA, no citation meta; DOI read from the title card text (v0.8.22) |
 | Wiley Online Library | https://onlinelibrary.wiley.com | 2026-08-18 | |
 
 ## Search / results pages
@@ -50,8 +52,6 @@ Sites checked but not working yet. Currently empty.
 
 
 ## Roadmap — not yet validated
-
-**Web of Science full record and APA PsycNet record / full text (v0.8.22):** both are single-page apps with no citation meta, so a site adapter reads the title heading and the DOI printed as text (WoS title card; PsycNet `.citation` / `.articleCitationText`), and keeps checking on those hosts so in-app navigation to a record is picked up. Selectors checked on the live pages (WOS:001678539100035, PsycNet 2025-44166-001 and 2014-03483-001); dot placement not yet confirmed with the script installed.
 
 **Nature inline recommendations (v0.8.18):** selector and all three card DOIs checked against retrieved article HTML; regression tests cover independent identities, title fallback, incomplete indexes, rescans and late-added cards. Live browser placement is not yet verified.
 
